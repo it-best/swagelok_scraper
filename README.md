@@ -33,7 +33,8 @@ Ablauf:
 - Artikel ohne Preis oder ganz ohne Daten (weder Swagelok noch Katalog) werden ausgelassen;
   Lücken in Pflichtfeldern stehen als `WARNING` im Log
 - Unite ersetzt den Katalog komplett → Upload nur mit `--limit 0`
-- SFTP-Ziel: `<UNITE_SFTP_DIR>/<ID>/catalog` (beide CSV) und `<UNITE_SFTP_DIR>/images` (ZIP)
+- SFTP-Ziel: `<UNITE_SFTP_DIR>/catalog/<ID>` (beide CSV) und `<UNITE_SFTP_DIR>/catalog/media` (ZIP);
+  auf dem Server existieren `catalog/PKEJA`, `catalog/BEZBX` und `catalog/media`
 - Weiterer Katalog: `--katalog-id XYZ`; eigener Gruppenbaum optional als `config/unite_categories_XYZ.csv`
   (sonst `config/unite_categories.csv`), alter Katalog als `data_input/XYZ_*catalog.xml.gz`
 
@@ -93,7 +94,7 @@ python src/main.py --preisliste data_input/Preisliste_MPI_Swagelok_10_2025.csv -
 | `-o DATEI` | Ziel-Excel statt `<Ausgabeordner>/swagelok_daten.xlsx` |
 | `--preisliste N\|DATEI` | Zahl = SAP-Preisliste (Standard: 1), sonst Artikel + Preise aus CSV |
 | `--ohne-sap` | bei CSV-Preisliste keine SAP-Stammdaten nachladen |
-| `--katalog-id ID` | Unite-Katalog-ID: Dateinamen + SFTP-Ordner `<ID>/catalog` (Standard: `UNITE_CATALOG_ID` bzw. `PKEJA`) |
+| `--katalog-id ID` | Unite-Katalog-ID: Dateinamen + SFTP-Ordner `catalog/<ID>` (Standard: `UNITE_CATALOG_ID` bzw. `PKEJA`) |
 | `--katalog DATEI` | bestehender Unite-Katalog als Rückfallebene (Standard: neueste `data_input/<ID>_*catalog.xml.gz`) |
 | `--upload` | Unite-Export per SFTP hochladen (nur mit `--limit 0` und `SEND_SFTP=true`) |
 | `--sftp-test` / `--sftp-trust` | SFTP-Verbindung prüfen / Host-Schlüssel einmalig übernehmen |

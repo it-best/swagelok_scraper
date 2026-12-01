@@ -159,7 +159,7 @@ def main() -> int:
     ap.add_argument("--ohne-sap", action="store_true",
                     help="bei --preisliste keine SAP-Stammdaten (Name, Series) nachladen")
     ap.add_argument("--katalog-id", type=catalog_id_arg,
-                    help="Unite-Katalog-ID = Dateiname + SFTP-Ordner <ID>/catalog (Standard: UNITE_CATALOG_ID aus .env, sonst PKEJA)")
+                    help="Unite-Katalog-ID = Dateiname + SFTP-Ordner catalog/<ID> (Standard: UNITE_CATALOG_ID aus .env, sonst PKEJA)")
     ap.add_argument("--katalog", type=Path,
                     help="bestehender Unite-Katalog (BMEcat .xml/.xml.gz) als Rückfallebene "
                          "(Standard: neueste data_input/<ID>_*catalog.xml.gz)")

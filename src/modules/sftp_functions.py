@@ -7,8 +7,13 @@ Variablen::
     UNITE_CATALOG_ID     Katalog-ID / Ordnername (Standard: PKEJA)
     SEND_SFTP            Sicherheitsschalter: nur bei "true" darf hochgeladen werden
 
-Verzeichnisse laut Unite: ``<KatalogID>/catalog`` für Textdateien,
-``images`` für Bilder (ZIP), ``pdf`` für Datenblätter.
+Verzeichnisse auf dem Server (geprüft 01.12.2026 per --sftp-test)::
+
+    /catalog/<KatalogID>/   Produkt- und Kategoriedatei (z. B. PKEJA, BEZBX)
+    /catalog/media/         Bilder (ZIP)
+
+(Die Unite-Doku nennt teils ``<KatalogID>/catalog`` und ``images`` - auf
+unserem Server existieren diese Ordner nicht.)
 
 Der Host-Schlüssel wird gegen ``config/unite_known_hosts`` (und die
 System-known_hosts) geprüft. Unbekannte Server werden abgelehnt; einmalig
@@ -45,11 +50,11 @@ class SftpConfig:
 
     @property
     def catalog_dir(self) -> str:
-        return posixpath.join(self.base_dir or ".", self.catalog_id, "catalog")
+        return posixpath.join(self.base_dir or ".", "catalog", self.catalog_id)
 
     @property
     def image_dir(self) -> str:
-        return posixpath.join(self.base_dir or ".", "images")
+        return posixpath.join(self.base_dir or ".", "catalog", "media")
 
 
 def load_config(catalog_id: str | None = None) -> SftpConfig:
