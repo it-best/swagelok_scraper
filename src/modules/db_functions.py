@@ -38,6 +38,25 @@ def check_connection(conn: dbapi.Connection) -> tuple[str, str, object]:
         return cur.fetchone()
 
 
+def get_item_master(conn: dbapi.Connection, item_codes: list[str], chunk: int = 1000) -> pd.DataFrame:
+    """Stammdaten zu gegebenen ItemCodes (z. B. aus einer Preisliste).
+
+    Liefert ``ItemCode``, ``ItemName``, ``SeriesCd``, ``validFor``; Codes,
+    die in OITM fehlen, fehlen auch im Ergebnis.
+    """
+    rows = []
+    with conn.cursor() as cur:
+        for i in range(0, len(item_codes), chunk):
+            part = item_codes[i:i + chunk]
+            cur.execute(
+                f"""SELECT "ItemCode", "ItemName", "U_SWK_SeriesCd" AS "SeriesCd", "validFor"
+                    FROM "OITM" WHERE "ItemCode" IN ({", ".join("?" * len(part))})""",
+                part,
+            )
+            rows.extend(cur.fetchall())
+    return pd.DataFrame(rows, columns=["ItemCode", "ItemName", "SeriesCd", "validFor"])
+
+
 def get_top_items(
     conn: dbapi.Connection, limit: int | None = None, price_list: int = 1
 ) -> pd.DataFrame:

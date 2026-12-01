@@ -1,0 +1,46 @@
+GROUP_ID;GROUP_NAME;GROUP_DESCRIPTION;MIME_SOURCE;MIME_PURPOSE;CATALOG_STRUCTURE type;PARENT_ID;GROUP_ORDER
+1;Katalog;;;;root;0;1
+A;Fittings;;;;node;1;1
+B;Valves;;;;node;1;2
+C;Hoses;;;;node;1;3
+D;Regulators;;;;node;1;4
+E;Custom Solutions;;;;node;1;5
+F;Service;;;;node;1;6
+G;Measurement;;;;node;1;7
+H;Tubing;;;;node;1;8
+I;PreSS;;;;node;1;9
+J;Not in use;;;;node;1;10
+O;Other Products;;;;node;1;11
+X;Non-Product/Service;;;;node;1;12
+CA;Sample Cylinders;;;;leaf;O;1
+FA;Tube Fittings;;;;leaf;A;1
+FB;Thread/Weld/Vacuum Fittin;;;;leaf;A;2
+FC;Tubing, Tools, Accessorie;;;;leaf;H;1
+GA;Pressure Gauges;;;;leaf;G;1
+HA;Flexible Hose;;;;leaf;C;1
+MA;Flowmeters;;;;leaf;G;2
+MB;Thermometers;;;;leaf;G;3
+OA;Products Other;;;;leaf;O;2
+QA;Quick-Connect;;;;leaf;B;1
+RA;Pressure Regulators;;;;leaf;D;1
+SA;Custom Solutions By Distr;;;;leaf;E;1
+SB;Custom Solutions By TechC;;;;leaf;E;2
+SC;Custom Solutions By Swage;;;;leaf;E;3
+SD;Training & Education;;;;leaf;F;1
+SE;Evaluation & Advisory;;;;leaf;F;2
+SF;Plant Maintenance & Effic;;;;leaf;F;3
+SG;Rental Equipment;;;;leaf;F;4
+SH;Service Other;;;;leaf;F;5
+VA;Ball Valves;;;;leaf;B;2
+VB;Bellows Valve;;;;leaf;B;3
+VC;Diaphragm Valves;;;;leaf;B;4
+VD;Check Valves;;;;leaf;B;5
+VE;Relief Valves;;;;leaf;B;6
+VF;Needle Valves;;;;leaf;B;7
+VG;Metering Valves;;;;leaf;B;8
+VH;Quarter Turn Plug Valves;;;;leaf;B;9
+VI;Manifolds;;;;leaf;B;10
+VJ;Modular Systems;;;;leaf;O;3
+VK;Smart Products;;;;leaf;O;4
+VL;PrESS;;;;leaf;I;1
+VM;Filter;;;;leaf;O;5
