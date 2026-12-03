@@ -79,6 +79,16 @@ def price_source(value: str) -> int | Path:
     return path
 
 
+def start_run_log(run_dir: Path) -> Path:
+    """Schreibt das Log des Laufs zusätzlich nach <run_dir>/lauf.log (UTF-8)."""
+    run_dir.mkdir(parents=True, exist_ok=True)
+    path = run_dir / "lauf.log"
+    handler = logging.FileHandler(path, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    logging.getLogger().addHandler(handler)
+    return path
+
+
 def run_name(args) -> str:
     """Name des Ausgabeordners: --name, sonst sap<Nr> bzw. Dateiname der CSV (klein, ohne Sonderzeichen)."""
     if args.name:
@@ -98,21 +108,29 @@ def load_items(args):
 
         df = read_price_list(args.preisliste)
         df = df.head(args.limit) if args.limit else df
-        return df if args.ohne_sap else enrich_from_sap(df)
+        if args.ohne_sap:
+            log.warning("--ohne-sap: Fertigungsstrategie unbekannt, MTS-Filter nicht möglich")
+            return df
+        return enrich_from_sap(df, only_mts=not args.alle_artikel)
 
     from modules.db_functions import get_connection, get_top_items
 
     conn = get_connection()
     try:
-        df = get_top_items(conn, limit=args.limit or None, price_list=args.preisliste)
+        df = get_top_items(conn, limit=args.limit or None, price_list=args.preisliste,
+                           only_mts=not args.alle_artikel)
     finally:
         conn.close()
-    log.info("%d Artikel aus OITM geladen (SAP-Preisliste %d)", len(df), args.preisliste)
+    log.info("%d Artikel aus OITM geladen (SAP-Preisliste %d, %s)", len(df), args.preisliste,
+             "alle Fertigungsstrategien" if args.alle_artikel else "nur MTS")
     return add_product_group(df)
 
 
-def enrich_from_sap(df):
+def enrich_from_sap(df, only_mts: bool = True):
     """Preisliste um SAP-Stammdaten ergänzen (deutscher Name, Series -> Produktgruppe).
+
+    Mit ``only_mts`` fallen Artikel weg, die in SAP keine MTS-Artikel sind
+    (in SAP fehlende Artikel bleiben drin, ihre Strategie ist unbekannt).
 
     Ist SAP nicht erreichbar, geht es ohne weiter (Rückfall: bestehender Katalog).
     """
@@ -135,7 +153,15 @@ def enrich_from_sap(df):
     if locked:
         log.warning("Preisliste: %d Artikel in SAP gesperrt (validFor=N): %s", len(locked), locked[:10])
     log.info("SAP-Stammdaten für %d/%d Artikel der Preisliste", len(master), len(df))
-    return add_product_group(df.merge(master, on="ItemCode", how="left"))
+    df = df.merge(master, on="ItemCode", how="left")
+    if only_mts:
+        fs = df["FulfillmentStrategy"]
+        drop = fs.notna() & ~fs.fillna("").str.contains("MTS")
+        if drop.any():
+            log.info("Preisliste: %d Nicht-MTS-Artikel ausgelassen (--alle-artikel nimmt sie mit): %s",
+                     int(drop.sum()), df.loc[drop, "ItemCode"].tolist()[:10])
+        df = df[~drop].reset_index(drop=True)
+    return add_product_group(df)
 
 
 def sftp_commands(args) -> int:
@@ -156,6 +182,8 @@ def main() -> int:
     ap.add_argument("--limit", type=int, default=20, help="Anzahl Artikel (0 = alle); Standard: 20")
     ap.add_argument("--preisliste", type=price_source, default="1",
                     help="Zahl = SAP-Preisliste (Standard: 1), sonst Pfad zur CSV (Artikelnummer; Preis)")
+    ap.add_argument("--alle-artikel", action="store_true",
+                    help="auch Nicht-Lagerartikel (MTO/ATO/FS) exportieren; Standard: nur MTS")
     ap.add_argument("--ohne-sap", action="store_true",
                     help="bei --preisliste keine SAP-Stammdaten (Name, Series) nachladen")
     ap.add_argument("--katalog-id", type=catalog_id_arg,
@@ -195,6 +223,8 @@ def main() -> int:
     # Ein Zeitstempel für alle Ausgaben desselben Laufs
     timestamp = f"{datetime.now():%Y%m%d_%H%M%S}"
     run_dir = OUTPUT_DIR / f"{run_name(args)}_{timestamp}"
+    start_run_log(run_dir)
+    log.info("Aufruf: %s", " ".join(sys.argv[1:]) or "(Standard)")
     log.info("Ausgabeordner: %s", run_dir)
 
     # 1. Artikel

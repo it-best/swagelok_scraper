@@ -5,7 +5,7 @@ Reichert SAP-B1-Artikel mit Produktdaten von Swagelok an (für den UNITE-Katalog
 Ablauf:
 
 1. Artikel inkl. Preis holen über `--preisliste`: Zahl = SAP-Preisliste (HANA, `OITM` + `ITM1`,
-   nur gültige MTS-Artikel mit Preis > 0, Standard `1`), sonst Pfad zur CSV `Artikelnummer; Preis`
+   gültige MTS-Artikel mit Preis > 0, Standard `1`), sonst Pfad zur CSV `Artikelnummer; Preis`
 2. Pro `ItemCode` die Seite `https://products.swagelok.com/{lang}/p/{ItemCode}` lesen:
    Produktname, **eCl@ss** (4.1–10.1), **UNSPSC** (4.03–17.1001), Bild-URLs
 3. Bilder herunterladen
@@ -34,7 +34,9 @@ Ablauf:
   Lücken in Pflichtfeldern stehen als `WARNING` im Log
 - Unite ersetzt den Katalog komplett → Upload nur mit `--limit 0`
 - SFTP-Ziel: `<UNITE_SFTP_DIR>/catalog/<ID>` (beide CSV) und `<UNITE_SFTP_DIR>/catalog/media` (ZIP);
-  auf dem Server existieren `catalog/PKEJA`, `catalog/BEZBX` und `catalog/media`
+  auf dem Server existieren `catalog/PKEJA`, `catalog/BEZBX` und `catalog/media` (von Unite bestätigt)
+- Nach dem Upload: Unite verarbeitet automatisch, Protokoll per Mail an `it-service@swagelok-leipzigberlin.de`;
+  danach muss der Katalog im Unite-Portal **freigegeben** werden
 - Weiterer Katalog: `--katalog-id XYZ`; eigener Gruppenbaum optional als `config/unite_categories_XYZ.csv`
   (sonst `config/unite_categories.csv`), alter Katalog als `data_input/XYZ_*catalog.xml.gz`
 
@@ -83,6 +85,24 @@ python src/main.py --preisliste data_input/Preisliste_MPI_Swagelok_10_2025.csv -
 python src/main.py --preisliste data_input/Preisliste_MPI_Swagelok_10_2025.csv --name MPI --limit 0 --upload
 ```
 
+Jeder Lauf schreibt sein Log zusätzlich nach `data_output/<name>_<Zeitstempel>/lauf.log` (UTF-8).
+Einen laufenden Durchlauf live mitlesen (z. B. wenn er im Hintergrund läuft; `Strg+C` beendet nur das Mitlesen):
+
+```powershell
+Get-Content data_output\mpi_20261203_093044\lauf.log -Wait -Tail 20 -Encoding UTF8
+```
+
+Lauf komplett abbrechen: im eigenen Terminal `Strg+C`; läuft er im Hintergrund, alle `main.py`-Prozesse beenden:
+
+```powershell
+Get-CimInstance Win32_Process -Filter "Name='python.exe'" |
+  Where-Object { $_.CommandLine -like "*main.py*" } |
+  ForEach-Object { Stop-Process -Id $_.ProcessId }
+```
+
+Nach einem Abbruch bleiben Bilder und `lauf.log` im Ausgabeordner; Excel- und Unite-Dateien fehlen,
+hochgeladen wird nichts (Upload ist der letzte Schritt).
+
 | Option | Bedeutung |
 |---|---|
 | `--limit N` | Anzahl Artikel aus OITM, `0` = alle (Standard: 20) |
@@ -93,6 +113,7 @@ python src/main.py --preisliste data_input/Preisliste_MPI_Swagelok_10_2025.csv -
 | `--name NAME` | Ausgabeordner `data_output/<name>_<Zeitstempel>/` (Standard: `sap<Nr>` bzw. Name der CSV) |
 | `-o DATEI` | Ziel-Excel statt `<Ausgabeordner>/swagelok_daten.xlsx` |
 | `--preisliste N\|DATEI` | Zahl = SAP-Preisliste (Standard: 1), sonst Artikel + Preise aus CSV |
+| `--alle-artikel` | auch Nicht-Lagerartikel (MTO/ATO/FS) exportieren; Standard: nur MTS (gilt für SAP und CSV) |
 | `--ohne-sap` | bei CSV-Preisliste keine SAP-Stammdaten nachladen |
 | `--katalog-id ID` | Unite-Katalog-ID: Dateinamen + SFTP-Ordner `catalog/<ID>` (Standard: `UNITE_CATALOG_ID` bzw. `PKEJA`) |
 | `--katalog DATEI` | bestehender Unite-Katalog als Rückfallebene (Standard: neueste `data_input/<ID>_*catalog.xml.gz`) |
@@ -131,7 +152,7 @@ test/
   test_db_connection.py        interaktive Tests (# %%-Zellen) der DB-Funktionen
   scraper_swagelok.py          interaktive Tests der Scraping-Funktionen
 data_output/<name>_<Zeitstempel>/   ein Ordner je Lauf (nicht versioniert):
-  swagelok_daten.xlsx, bilder/, categories_<ID>_deu.csv, products_<ID>_deu.csv, images_<ID>_<Zeitstempel>.zip
+  lauf.log, swagelok_daten.xlsx, bilder/, categories_<ID>_deu.csv, products_<ID>_deu.csv, images_<ID>_<Zeitstempel>.zip
 ```
 
 ## Hinweise

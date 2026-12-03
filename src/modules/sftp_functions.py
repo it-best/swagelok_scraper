@@ -7,13 +7,18 @@ Variablen::
     UNITE_CATALOG_ID     Katalog-ID / Ordnername (Standard: PKEJA)
     SEND_SFTP            Sicherheitsschalter: nur bei "true" darf hochgeladen werden
 
-Verzeichnisse auf dem Server (geprüft 01.12.2026 per --sftp-test)::
+Verzeichnisse auf dem Server (von Unite bestätigt, 03.12.2026)::
 
-    /catalog/<KatalogID>/   Produkt- und Kategoriedatei (z. B. PKEJA, BEZBX)
-    /catalog/media/         Bilder (ZIP)
+    /catalog/<KatalogID>/   Katalogdateien (products/categories, z. B. PKEJA, BEZBX)
+    /catalog/media/         nur Bilder (ZIP) und PDF
 
 (Die Unite-Doku nennt teils ``<KatalogID>/catalog`` und ``images`` - auf
 unserem Server existieren diese Ordner nicht.)
+
+Unite verarbeitet die Dateien automatisch; das Ergebnis geht per Mail an
+it-service@swagelok-leipzigberlin.de. Danach muss der Katalog im
+Unite-Lieferantenportal noch freigegeben werden (automatische Freigabe ist
+auf Anfrage möglich).
 
 Der Host-Schlüssel wird gegen ``config/unite_known_hosts`` (und die
 System-known_hosts) geprüft. Unbekannte Server werden abgelehnt; einmalig

@@ -187,6 +187,16 @@ def eclass_group_map(df_catalog: pd.DataFrame) -> dict[str, str]:
     )
 
 
+def eclass_group_map_from_run(df: pd.DataFrame) -> dict[str, str]:
+    """eCl@ss-Nummer -> häufigste Produktgruppe unter den Artikeln des Laufs,
+    deren Gruppe aus SAP (Series) kommt."""
+    if "Produktgruppe" not in df.columns or ECLASS_SCRAPE_COLUMN not in df.columns:
+        return {}
+    d = df[["Produktgruppe", ECLASS_SCRAPE_COLUMN]].dropna().astype(str)
+    d = d[(d["Produktgruppe"] != "") & (d[ECLASS_SCRAPE_COLUMN] != "")]
+    return d.groupby(ECLASS_SCRAPE_COLUMN)["Produktgruppe"].agg(lambda s: s.value_counts().index[0]).to_dict()
+
+
 def build_unite_products(df: pd.DataFrame, eclass_groups: dict[str, str] | None = None) -> pd.DataFrame:
     """Baut die Unite-Produkttabelle (Spalten laut Vorlage) aus den Lauf-Daten.
 
@@ -200,7 +210,9 @@ def build_unite_products(df: pd.DataFrame, eclass_groups: dict[str, str] | None 
     Artikel ohne Preis oder ganz ohne Beschreibung werden ausgelassen.
     """
     columns = read_unite_header()[0]
-    eclass_groups = eclass_groups or {}
+    # Rückfall Gruppe: eCl@ss -> Gruppe aus dem alten Katalog, ergänzt um die
+    # häufigste Gruppe derselben eCl@ss im aktuellen Lauf (SAP-Series-Zuordnung)
+    eclass_groups = {**eclass_group_map_from_run(df), **(eclass_groups or {})}
     records, no_price, no_data = [], [], []
     for _, r in df.iterrows():
         code = str(r["ItemCode"])
@@ -238,6 +250,13 @@ def build_unite_products(df: pd.DataFrame, eclass_groups: dict[str, str] | None 
         records.append(rec)
 
     out = pd.DataFrame(records, columns=columns)
+    no_group = out["CATALOG_GROUP_ID"] == ""
+    if no_group.any():
+        log.warning("Unite-Export: %d Artikel ohne Produktgruppe ausgelassen (Pflichtfeld; "
+                    "SAP-Series pflegen oder config/series_produktgruppe.csv ergänzen): %s",
+                    int(no_group.sum()), out.loc[no_group, "SUPPLIER_AID"].tolist()[:20])
+        out = out[~no_group].reset_index(drop=True)
+        out["ARTICLE_ORDER"] = [str(i) for i in range(1, len(out) + 1)]
     if no_price:
         log.warning("Unite-Export: %d Artikel ohne Preis ausgelassen: %s", len(no_price), no_price[:10])
     if no_data:
@@ -281,12 +300,21 @@ def unite_categories_filename(catalog_id: str, language: str = "deu") -> str:
 
 
 def _write_unite_file(rows, header_path: Path, path: Path) -> Path:
-    """2 Kopfzeilen der Vorlage + Datenzeilen; ``;``, CRLF, UTF-8."""
+    """2 Kopfzeilen der Vorlage + Datenzeilen; ``;``, CRLF, UTF-8.
+
+    Ohne CSV-Quoting (wie der bisherige Katalog): ``"`` bleibt als Zollzeichen
+    stehen (``1/8"``). Felder dürfen daher kein ``;`` und keinen Zeilenumbruch
+    enthalten - :func:`_text` sorgt dafür, hier wird es nur noch geprüft.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding=FILE_ENCODING, newline="") as fh:
-        writer = csv.writer(fh, delimiter=";", lineterminator="\r\n")
-        writer.writerows(read_unite_header(header_path))
-        writer.writerows(rows)
+    lines = []
+    for row in [*read_unite_header(header_path), *rows]:
+        fields = ["" if v is None else str(v) for v in row]
+        bad = [f for f in fields if ";" in f or "\n" in f or "\r" in f]
+        if bad:
+            raise ValueError(f"Feld mit ';' oder Zeilenumbruch in {path.name}: {bad[0]!r}")
+        lines.append(";".join(fields))
+    path.write_bytes(("\r\n".join(lines) + "\r\n").encode(FILE_ENCODING))
     return path
 
 

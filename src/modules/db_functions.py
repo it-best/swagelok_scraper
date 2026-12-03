@@ -41,7 +41,8 @@ def check_connection(conn: dbapi.Connection) -> tuple[str, str, object]:
 def get_item_master(conn: dbapi.Connection, item_codes: list[str], chunk: int = 1000) -> pd.DataFrame:
     """Stammdaten zu gegebenen ItemCodes (z. B. aus einer Preisliste).
 
-    Liefert ``ItemCode``, ``ItemName``, ``SeriesCd``, ``validFor``; Codes,
+    Liefert ``ItemCode``, ``ItemName``, ``SeriesCd``, ``validFor``,
+    ``FulfillmentStrategy``; Codes,
     die in OITM fehlen, fehlen auch im Ergebnis.
     """
     rows = []
@@ -49,21 +50,24 @@ def get_item_master(conn: dbapi.Connection, item_codes: list[str], chunk: int = 
         for i in range(0, len(item_codes), chunk):
             part = item_codes[i:i + chunk]
             cur.execute(
-                f"""SELECT "ItemCode", "ItemName", "U_SWK_SeriesCd" AS "SeriesCd", "validFor"
+                f"""SELECT "ItemCode", "ItemName", "U_SWK_SeriesCd" AS "SeriesCd", "validFor",
+                           "U_SWK_FulfillmentStrategyCode" AS "FulfillmentStrategy"
                     FROM "OITM" WHERE "ItemCode" IN ({", ".join("?" * len(part))})""",
                 part,
             )
             rows.extend(cur.fetchall())
-    return pd.DataFrame(rows, columns=["ItemCode", "ItemName", "SeriesCd", "validFor"])
+    return pd.DataFrame(rows, columns=["ItemCode", "ItemName", "SeriesCd", "validFor", "FulfillmentStrategy"])
 
 
 def get_top_items(
-    conn: dbapi.Connection, limit: int | None = None, price_list: int = 1
+    conn: dbapi.Connection, limit: int | None = None, price_list: int = 1, only_mts: bool = True
 ) -> pd.DataFrame:
-    """Holt Artikel aus OITM inkl. Preis aus Preisliste `price_list` (ITM1).
+    """Holt gültige Artikel aus OITM inkl. Preis > 0 aus Preisliste `price_list` (ITM1).
 
-    `limit` begrenzt die Anzahl (None = alle).
+    `limit` begrenzt die Anzahl (None = alle); `only_mts` (Standard) nur
+    Lagerartikel (Fertigungsstrategie MTS), sonst auch MTO/ATO/FS.
     """
+    mts = "AND T0.\"U_SWK_FulfillmentStrategyCode\" LIKE '%MTS%'" if only_mts else ""
     top = f"TOP {int(limit)}" if limit else ""
     query = f"""
         SELECT {top}
@@ -78,7 +82,7 @@ def get_top_items(
             AND T1."PriceList" = {int(price_list)}
         WHERE T1."Price" IS NOT NULL AND T1."Price" > 0
             AND T0."validFor" = 'Y'
-            AND T0."U_SWK_FulfillmentStrategyCode" LIKE '%MTS%'
+            {mts}
     """
     with conn.cursor() as cur:
         cur.execute(query)
