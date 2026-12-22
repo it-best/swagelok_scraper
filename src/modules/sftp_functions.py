@@ -52,9 +52,12 @@ class SftpConfig:
     base_dir: str
     catalog_id: str
     enabled: bool
+    target_dir: str = ""  # Zielordner der CSVs (relativ zu base_dir); leer = catalog/<KatalogID>
 
     @property
     def catalog_dir(self) -> str:
+        if self.target_dir:
+            return posixpath.join(self.base_dir or ".", self.target_dir)
         return posixpath.join(self.base_dir or ".", "catalog", self.catalog_id)
 
     @property
@@ -62,9 +65,11 @@ class SftpConfig:
         return posixpath.join(self.base_dir or ".", "catalog", "media")
 
 
-def load_config(catalog_id: str | None = None) -> SftpConfig:
-    """Liest die UNITE_SFTP_*-Variablen; ``catalog_id`` überschreibt UNITE_CATALOG_ID."""
+def load_config(catalog_id: str | None = None, target_dir: str | None = None) -> SftpConfig:
+    """Liest die UNITE_SFTP_*-Variablen; ``catalog_id`` überschreibt UNITE_CATALOG_ID,
+    ``target_dir`` den Zielordner der CSVs (Standard: catalog/<KatalogID>)."""
     return SftpConfig(
+        target_dir=(target_dir or "").strip().strip("/"),
         host=os.getenv("UNITE_SFTP_HOST", "").strip(),
         port=int(os.getenv("UNITE_SFTP_PORT") or 22),
         user=os.getenv("UNITE_SFTP_USER", "").strip(),

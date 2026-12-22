@@ -34,7 +34,9 @@ Ablauf:
   Lücken in Pflichtfeldern stehen als `WARNING` im Log
 - Unite ersetzt den Katalog komplett → Upload nur mit `--limit 0`
 - SFTP-Ziel: `<UNITE_SFTP_DIR>/catalog/<ID>` (beide CSV) und `<UNITE_SFTP_DIR>/catalog/media` (ZIP);
-  auf dem Server existieren `catalog/PKEJA`, `catalog/BEZBX` und `catalog/media` (von Unite bestätigt)
+  auf dem Server existieren `catalog/PKEJA`, `catalog/BEZBX` und `catalog/media` (von Unite bestätigt).
+  Anderer Zielordner für die CSVs: `--sftp-ordner <Ordner>` (relativ zu `UNITE_SFTP_DIR`, muss auf dem
+  Server schon existieren; Bilder gehen weiter nach `catalog/media`)
 - Nach dem Upload: Unite verarbeitet automatisch, Protokoll per Mail an `it-service@swagelok-leipzigberlin.de`;
   danach muss der Katalog im Unite-Portal **freigegeben** werden
 - Weiterer Katalog: `--katalog-id XYZ`; eigener Gruppenbaum optional als `config/unite_categories_XYZ.csv`
@@ -85,6 +87,23 @@ python src/main.py --preisliste data_input/Preisliste_MPI_Swagelok_10_2025.csv -
 python src/main.py --preisliste data_input/Preisliste_MPI_Swagelok_10_2025.csv --name MPI --limit 0 --upload
 ```
 
+MPI-Katalog (SAP-Preisliste 17) aktualisieren und hochladen. Swagelok-Daten aus einem früheren Lauf
+übernehmen spart das Scraping (nur neue Artikel werden abgerufen). `SEND_SFTP` nur für diesen Aufruf
+auf `true`, die `.env` bleibt auf `false`:
+
+```powershell
+$env:SEND_SFTP="true"; python src/main.py --limit 0 --preisliste 17 --name mpi --aus-lauf data_output/mpi_20261204_091118 --upload; Remove-Item Env:SEND_SFTP
+```
+
+CSVs in einen anderen SFTP-Ordner als `catalog/<ID>` laden (Ordner vorher prüfen, Upload wie oben):
+
+```powershell
+python src/main.py --sftp-test --sftp-ordner catalog/PKEJA     # zeigt den Ordnerinhalt, lädt nichts hoch
+python src/main.py --limit 0 --preisliste 17 --name mpi --sftp-ordner catalog/PKEJA --upload
+```
+
+Hinweis: Unite verarbeitet automatisch alles, was in einem überwachten `catalog/<ID>`-Ordner landet.
+
 Jeder Lauf schreibt sein Log zusätzlich nach `data_output/<name>_<Zeitstempel>/lauf.log` (UTF-8).
 Einen laufenden Durchlauf live mitlesen (z. B. wenn er im Hintergrund läuft; `Strg+C` beendet nur das Mitlesen):
 
@@ -117,8 +136,29 @@ hochgeladen wird nichts (Upload ist der letzte Schritt).
 | `--ohne-sap` | bei CSV-Preisliste keine SAP-Stammdaten nachladen |
 | `--katalog-id ID` | Unite-Katalog-ID: Dateinamen + SFTP-Ordner `catalog/<ID>` (Standard: `UNITE_CATALOG_ID` bzw. `PKEJA`) |
 | `--katalog DATEI` | bestehender Unite-Katalog als Rückfallebene (Standard: neueste `data_input/<ID>_*catalog.xml.gz`) |
+| `--aus-lauf ORDNER` | Swagelok-Daten + Bilder aus einem früheren Lauf übernehmen, nur neue Artikel scrapen |
 | `--upload` | Unite-Export per SFTP hochladen (nur mit `--limit 0` und `SEND_SFTP=true`) |
+| `--sftp-ordner ORDNER` | Zielordner der CSVs auf dem SFTP (Standard: `catalog/<ID>`); Bilder immer `catalog/media` |
 | `--sftp-test` / `--sftp-trust` | SFTP-Verbindung prüfen / Host-Schlüssel einmalig übernehmen |
+
+## Docker
+
+Voraussetzung: Docker Desktop (mit WSL 2). Das Image enthält nur `src/` und `config/`; die `.env`
+wird erst beim Start gelesen und landet nicht im Image. `data_input/` und `data_output/` werden
+eingebunden, die Ergebnisse liegen also wie gewohnt im Projektordner.
+
+**Im Container ist der SFTP-Upload gesperrt**: `docker-compose.yml` setzt `SEND_SFTP=false` und
+überschreibt damit die `.env`. Hochladen nur mit dem normalen Python-Aufruf (siehe oben).
+
+```powershell
+docker compose build                                                    # Image bauen (nach Code-Änderungen erneut)
+docker compose run --rm scraper --limit 2 --no-bilder --name dockertest # kurzer Test
+docker compose run --rm scraper --limit 0 --preisliste 17 --name mpi    # voller Lauf (ca. 40 min mit Scraping)
+docker compose run --rm scraper --limit 0 --preisliste 17 --name mpi --aus-lauf data_output/mpi_20261204_091118
+docker compose run -d scraper --limit 0 --preisliste 17 --name mpi      # im Hintergrund, Fortschritt in lauf.log
+```
+
+Alle Optionen aus der Tabelle oben funktionieren auch im Container.
 
 ### Spalten im Ergebnis
 
@@ -148,6 +188,9 @@ config/
   unite_categories_header.csv  Kopfzeilen der Unite-Kategorievorlage
   unite_categories.csv         Produktgruppen-Baum (root/node/leaf)
   series_produktgruppe.csv     SeriesCd -> Produktgruppe
+Dockerfile                     Image (python:3.12-slim, SEND_SFTP=false)
+docker-compose.yml             Start mit .env, Datenordnern und Upload-Sperre
+.dockerignore                  hält .env, .venv, .git und Daten aus dem Image
 test/
   test_db_connection.py        interaktive Tests (# %%-Zellen) der DB-Funktionen
   scraper_swagelok.py          interaktive Tests der Scraping-Funktionen

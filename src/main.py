@@ -17,6 +17,8 @@ Beispiele:
     python src/main.py --limit 0 --preisliste 2         # alle Artikel, SAP-Preisliste 2
     python src/main.py --preisliste data_input/Preisliste_MPI_Swagelok_10_2025.csv --name MPI --limit 0
     python src/main.py --preisliste ... --limit 0 --upload   # zusätzlich hochladen
+    python src/main.py --preisliste 17 --name MPI --limit 0 --aus-lauf data_output/mpi_20261203_093044
+                                                        # Preise neu aus SAP, Swagelok-Daten aus altem Lauf
     python src/main.py --sftp-test                      # nur SFTP-Verbindung prüfen
 """
 
@@ -67,6 +69,14 @@ def categories_file(catalog_id: str) -> Path:
     """Produktgruppen-Baum: config/unite_categories_<ID>.csv, falls vorhanden, sonst der Standard."""
     specific = CONFIG_DIR / f"unite_categories_{catalog_id}.csv"
     return specific if specific.exists() else CONFIG_DIR / "unite_categories.csv"
+
+
+def sftp_dir_arg(value: str) -> str:
+    """--sftp-ordner: relativer Pfad, nur Buchstaben/Ziffern/_/-/. und '/', kein '..'."""
+    value = value.strip().strip("/")
+    if not value or not re.fullmatch(r"[A-Za-z0-9_./-]+", value) or ".." in value.split("/"):
+        raise argparse.ArgumentTypeError(f"ungültiger SFTP-Ordner: {value!r}")
+    return value
 
 
 def price_source(value: str) -> int | Path:
@@ -164,11 +174,53 @@ def enrich_from_sap(df, only_mts: bool = True):
     return add_product_group(df)
 
 
+SCRAPED_FIRST, SCRAPED_LAST = "Status", "URL"
+
+
+def load_previous_run(run_dir: Path):
+    """Swagelok-Daten (Status .. URL) und Bildordner aus einem früheren Lauf.
+
+    Alles als Text lesen, damit eCl@ss-/UNSPSC-Nummern und ItemCodes nicht zu Zahlen werden.
+    """
+    import pandas as pd
+
+    xlsx = run_dir / "swagelok_daten.xlsx"
+    if not xlsx.is_file():
+        raise SystemExit(f"--aus-lauf: {xlsx} fehlt")
+    df = pd.read_excel(xlsx, sheet_name="Artikel", dtype=str)
+    cols = df.columns.tolist()
+    scraped = cols[cols.index(SCRAPED_FIRST):cols.index(SCRAPED_LAST) + 1]
+    df = df[["ItemCode", *scraped]].drop_duplicates("ItemCode")
+    log.info("--aus-lauf: Swagelok-Daten für %d Artikel aus %s", len(df), xlsx)
+    return df, run_dir / "bilder"
+
+
+def scrape_or_reuse(args, item_codes: list[str], image_dir: Path | None):
+    """Swagelok scrapen; mit --aus-lauf nur Artikel, die im alten Lauf fehlen."""
+    import pandas as pd
+
+    if not args.aus_lauf:
+        df = scrape_items(item_codes, args.lang, args.pause, image_dir, workers=args.workers)
+        return df.rename(columns={"Artikelnummer": "ItemCode", "Name": "Swagelok_Name"}), image_dir
+
+    old, old_images = load_previous_run(args.aus_lauf)
+    new_codes = [c for c in item_codes if c not in set(old["ItemCode"])]
+    if not new_codes:
+        log.info("--aus-lauf: keine neuen Artikel, kein Scraping nötig")
+        return old, old_images
+    log.info("--aus-lauf: %d neue Artikel werden gescrapt: %s", len(new_codes), new_codes[:10])
+    # neue Bilder in denselben Ordner wie die alten, damit das ZIP alles findet
+    image_dir = None if args.no_bilder else old_images
+    new = scrape_items(new_codes, args.lang, args.pause, image_dir, workers=args.workers)
+    new = new.rename(columns={"Artikelnummer": "ItemCode", "Name": "Swagelok_Name"}).astype(object)
+    return pd.concat([old, new], ignore_index=True), old_images
+
+
 def sftp_commands(args) -> int:
     """--sftp-trust / --sftp-test ohne Scraping."""
     from modules import sftp_functions as sf
 
-    cfg = sf.load_config(args.katalog_id)
+    cfg = sf.load_config(args.katalog_id, args.sftp_ordner)
     if args.sftp_trust:
         log.info("Host-Schlüssel gespeichert: %s (bitte mit Unite abgleichen)", sf.trust_host_key(cfg))
     for directory, entries in sf.list_remote(cfg).items():
@@ -198,8 +250,14 @@ def main() -> int:
     ap.add_argument("--name", help="Name des Laufs -> Ausgabeordner data_output/<name>_<Zeitstempel>/ "
                                    "(Standard: sap<Nr> bzw. Name der CSV)")
     ap.add_argument("-o", "--output", type=Path, help="Ziel-Excel (Standard: <Ausgabeordner>/swagelok_daten.xlsx)")
+    ap.add_argument("--aus-lauf", type=Path, metavar="ORDNER",
+                    help="Swagelok-Daten + Bilder aus einem früheren Lauf (data_output/<name>_<Zeit>) "
+                         "übernehmen; Artikel/Preise kommen neu, nur neue Artikel werden gescrapt")
     ap.add_argument("--upload", action="store_true",
                     help="Unite-Export per SFTP hochladen (zusätzlich SEND_SFTP=true in .env nötig)")
+    ap.add_argument("--sftp-ordner", type=sftp_dir_arg, metavar="ORDNER",
+                    help="Zielordner der CSVs auf dem SFTP, relativ zum Basisverzeichnis "
+                         "(Standard: catalog/<Katalog-ID>); Bilder gehen weiter nach catalog/media")
     ap.add_argument("--sftp-test", action="store_true", help="nur SFTP-Verbindung testen und Verzeichnisse auflisten")
     ap.add_argument("--sftp-trust", action="store_true", help="Host-Schlüssel des SFTP-Servers einmalig übernehmen")
     args = ap.parse_args()
@@ -216,7 +274,7 @@ def main() -> int:
     if args.upload:
         from modules.sftp_functions import load_config as _cfg
 
-        if not _cfg(args.katalog_id).enabled:
+        if not _cfg(args.katalog_id, args.sftp_ordner).enabled:
             log.error("--upload gesetzt, aber SEND_SFTP ist nicht 'true' in .env - Abbruch.")
             return 2
 
@@ -233,18 +291,15 @@ def main() -> int:
         log.warning("Keine Artikel gefunden - nichts zu tun.")
         return 1
 
-    # 2. Swagelok scrapen
+    # 2. Swagelok scrapen (oder aus --aus-lauf übernehmen)
     image_dir = None if args.no_bilder else run_dir / "bilder"
-    df_swagelok = scrape_items(
-        df_items["ItemCode"].tolist(), args.lang, args.pause, image_dir, workers=args.workers
-    )
+    df_swagelok, image_dir = scrape_or_reuse(args, df_items["ItemCode"].tolist(), image_dir)
 
     # 3. Anhängen (Swagelok-Name als eigene Spalte, damit er nicht mit ItemName kollidiert)
-    df_swagelok = df_swagelok.rename(columns={"Artikelnummer": "ItemCode", "Name": "Swagelok_Name"})
     df_result = df_items.merge(df_swagelok, on="ItemCode", how="left")
     from modules.sftp_functions import load_config
 
-    cfg = load_config(args.katalog_id)
+    cfg = load_config(args.katalog_id, args.sftp_ordner)
     log.info("Katalog-ID %s -> SFTP %s", cfg.catalog_id, cfg.catalog_dir)
     katalog = args.katalog or default_catalog_file(cfg.catalog_id)
     eclass_groups = {}
@@ -273,7 +328,7 @@ def main() -> int:
     categories_csv = write_categories_csv(df_categories, run_dir / unite_categories_filename(cfg.catalog_id))
     products_csv = write_unite_csv(df_products, run_dir / unite_products_filename(cfg.catalog_id))
     image_zip = build_image_zip(df_result, image_dir, run_dir / f"images_{cfg.catalog_id}_{timestamp}.zip") \
-        if image_dir else None
+        if image_dir and image_dir.is_dir() else None
 
     # 6. Upload (Bilder zuerst, damit sie bei der Katalogverarbeitung schon da sind)
     files = ([(image_zip, cfg.image_dir)] if image_zip else []) + [

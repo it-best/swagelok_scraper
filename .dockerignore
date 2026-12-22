@@ -1,0 +1,12 @@
+.env
+.env.*
+.envrc
+.git
+.venv
+venv
+data_input
+data_output
+test
+**/__pycache__
+*.ipynb
+*.log

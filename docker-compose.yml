@@ -1,0 +1,13 @@
+# Aufruf:  docker compose run --rm scraper --limit 0 --preisliste 17
+services:
+  scraper:
+    build: .
+    image: swagelok-scraper
+    env_file: .env
+    environment:
+      TZ: Europe/Berlin
+      # SFTP-Upload im Container gesperrt (überschreibt den Wert aus .env)
+      SEND_SFTP: "false"
+    volumes:
+      - ./data_input:/app/data_input
+      - ./data_output:/app/data_output
